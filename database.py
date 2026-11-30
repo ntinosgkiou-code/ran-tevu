@@ -958,19 +958,23 @@ def _booking_lock(slug: str):
         return lk
 
 
-def create_booking(slug: str, date, time, service, duration, name, phone, email="", notes="") -> int:
+def create_booking(slug: str, date, time, service, duration, name, phone, email="", notes="",
+                   *, allow_past: bool = False) -> int:
     """Insert a new booking.  Raises ValueError('double_booking') if the slot is already taken.
 
     Also auto-enqueues Outbound Proactive AI jobs (Feature #3, 2026-05-28):
     pre_arrival_upsell, no_show_reminder, review_request. Non-blocking — failure
-    is logged but doesn't prevent the booking."""
+    is logged but doesn't prevent the booking.
+
+    allow_past=True is for importing visit history (and for tests that need it);
+    every booking path that a patient or the model can reach keeps the default."""
     from datetime import datetime as _dt, timedelta as _td
     # ── Validate date/time: reject malformed or past slots (LLM can hallucinate) ──
     try:
         _slot_dt = _dt.strptime(f"{date} {time}", "%Y-%m-%d %H:%M")
     except (ValueError, TypeError):
         raise ValueError("invalid_datetime")
-    if _slot_dt < _dt.now() - _td(minutes=2):
+    if not allow_past and _slot_dt < _dt.now() - _td(minutes=2):
         raise ValueError("past_date")
     # per-slug lock γύρω από ΟΛΟ το check→insert → ατομικός overlap guard (όχι μόνο exact-time index)
     with _booking_lock(slug), _conn() as conn:

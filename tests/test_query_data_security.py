@@ -1,6 +1,7 @@
 """SECURITY regression: το query_data ΔΕΝ διαρρέει cross-tenant + προστατεύει ευαίσθητους πίνακες,
 ΑΛΛΑ valid analytical queries δουλεύουν (auto-scoped στο ιατρείο). Permanent guard."""
 import os, sys, tempfile
+from datetime import date, timedelta
 os.environ["DB_PATH"] = os.path.join(tempfile.gettempdir(), "rt_qsec.db")
 if os.path.exists(os.environ["DB_PATH"]):
     os.remove(os.environ["DB_PATH"])
@@ -10,8 +11,9 @@ import database as db, back_office_assistant as A
 db.init_db()
 db.create_business("clinicA", {"name": "A", "type": "physio", "slot_minutes": 30, "services": []})
 db.create_business("clinicB", {"name": "B", "type": "physio", "slot_minutes": 30, "services": []})
-db.create_booking("clinicA", "2026-07-01", "10:00", "Σ", 30, "ΑσθΑ", "690A", "")
-db.create_booking("clinicB", "2026-07-01", "10:00", "Σ", 30, "ΜΥΣΤΙΚΟΣ_B", "690B", "")
+_day = (date.today() + timedelta(days=7)).isoformat()   # any future day; was a fixed date that went stale
+db.create_booking("clinicA", _day, "10:00", "Σ", 30, "ΑσθΑ", "690A", "")
+db.create_booking("clinicB", _day, "10:00", "Σ", 30, "ΜΥΣΤΙΚΟΣ_B", "690B", "")
 
 fails = []
 def chk(label, ok):

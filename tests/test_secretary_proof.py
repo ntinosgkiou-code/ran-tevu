@@ -78,7 +78,7 @@ show("στείλε υπενθύμιση στη Μαρία", f"καταγράφη
 print("\n🔄 ΑΝΑΚΤΗΣΗ ΑΣΘΕΝΩΝ (το full loop: no-show→recovery→ξανακλείνει→recovered €)")
 # ανενεργός 120 μέρες → win-back
 old = (datetime.now() - timedelta(days=120)).strftime("%Y-%m-%d")
-b = db.create_booking(S, old, "10:00", "Συνεδρία", 30, "Παλιός", "6970000003")
+b = db.create_booking(S, old, "10:00", "Συνεδρία", 30, "Παλιός", "6970000003", allow_past=True)
 with db._conn() as c:
     c.execute("UPDATE bookings SET status='completed' WHERE id=?", (b,)); c.commit()
 n = A.execute_action(S, "winback", {"days": 90, "limit": 10})
