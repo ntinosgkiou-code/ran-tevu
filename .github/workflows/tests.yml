@@ -1,0 +1,32 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Run test scripts
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          for t in tests/smoke_test.py tests/test_*.py; do
+            # the mass simulation takes several minutes; run it by hand
+            [ "$t" = tests/test_mass_simulation.py ] && continue
+            echo "::group::$t"
+            python "$t" || { echo "::error::$t failed"; exit 1; }
+            echo "::endgroup::"
+          done
