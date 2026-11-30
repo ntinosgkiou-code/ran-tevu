@@ -66,7 +66,7 @@ Appointment ─► [5] Predictive Simulator ─► best intervention      Billin
 ## Run it
 
 ```bash
-cd mit-demo
+cd omnios
 python core/pipeline.py            # end-to-end demo (ingest → answer → act → bill)
 uvicorn core.api:app --port 8010   # the microservice
 python core/test_*.py              # each module has its own suite
@@ -74,6 +74,4 @@ python core/test_*.py              # each module has its own suite
 
 ## Status
 
-Deployed and running a live pilot (password-gated, multi-tenant). Built and directed by a solo,
-AI-native operator — architecture, security review, and shipping decisions are mine;
-implementation is done through AI-assisted engineering.
+Offline since October 2026. Kept as source; not maintained.

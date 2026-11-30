@@ -1,72 +1,97 @@
 # Ran-Tevu
 
-AI booking and back-office platform for Greek doctors and clinics. Patients book through an AI chat
-instead of calling; the clinic gets a secretary-style back office with patient files, invoicing with
-Greek VAT rules, no-show recovery and a revenue dashboard.
+[![tests](https://github.com/ntinosgkiou-code/ran-tevu/actions/workflows/tests.yml/badge.svg)](https://github.com/ntinosgkiou-code/ran-tevu/actions/workflows/tests.yml)
 
-About 39,500 lines of Python, 64 test files, built and directed by one person (architecture,
-security review and shipping decisions are mine; implementation was done through AI-assisted
-engineering).
+Booking and back-office platform for small Greek clinics. Patients book through a chat that reads real availability;
+the clinic gets a day view, patient files with encrypted clinical notes, invoicing with Greek VAT rules, Stripe
+billing, a voice receptionist and a FHIR R4 export.
 
-> **On language:** these READMEs are in English, and code (function and variable names,
-> architecture) is English throughout. The patient- and doctor-facing screens and some code
-> comments are in Greek, because the target market was Greek clinics.
-
-This repository is a source snapshot: secrets, patient data and internal business documents are
-intentionally excluded (see `.gitignore`). Contact details in the source (email address, phone
-number) are replaced with placeholders.
+**Status:** offline since October 2026. It ran on Railway with a password-gated pilot and did not reach paying
+customers. This is a source snapshot: secrets, patient data and business documents are excluded, and contact details
+are replaced with placeholders. Code and docs are in English; patient- and clinic-facing screens are in Greek.
 
 ## What it does
 
-- **Patient-facing booking:** an AI chat (Anthropic Claude) understands natural-language requests,
-  checks real availability, and books the appointment. No phone call required.
-- **Back office for the clinic:** day view with check-in, patient folders with encrypted clinical
-  notes, invoicing (automatic Greek VAT and medical exemption), payments, inventory, and a "who owes
-  me" ledger.
-- **No-show recovery:** an autonomous loop detects no-shows and dormant patients and proposes
-  win-back outreach; every action is consent-gated and audit-logged.
-- **Multi-channel:** SMS (Twilio), email (Resend), and an AI voice receptionist (Vapi + ElevenLabs)
-  on top of the same booking core.
-- **Billing:** Stripe subscriptions with a 14-day trial and webhook-driven provisioning.
-- **FHIR R4 bridge:** bookings, patients and invoices exposed as standard FHIR resources.
+- **Chat booking.** An LLM (Anthropic Claude) turns "Tuesday after 5" into a slot query, checks
+  availability in the database and books. The model proposes; the server validates the slot and writes the booking.
+- **Back office.** Day view with check-in, patient folders, invoicing with the Greek VAT medical exemption, payments,
+  inventory, and an outstanding-balance ledger.
+- **Back-office assistant.** Natural-language requests ("who hasn't paid this month?") go through
+  ask → propose → approve → execute. Nothing changes until the clinician approves.
+- **No-show recovery.** A scheduled loop finds no-shows and lapsed patients and drafts win-back messages. Every
+  message needs consent and approval, and is logged.
+- **Channels.** SMS (Twilio), email (Resend), and a voice receptionist (Vapi, ElevenLabs Greek voice, Twilio) on the
+  same booking core.
+- **Billing.** Stripe subscriptions with a 14-day trial; provisioning is driven by webhooks.
+- **FHIR R4.** Appointments, patients and invoices exposed as FHIR resources.
 
 ## Architecture
 
-- **Backend:** Python / Flask, SQLite (per-tenant isolation via a `slug` on every table)
-- **Scheduling:** APScheduler for reminders, weekly reports and the recovery loop
-- **Security:** Fernet (AES-128) encryption at rest for clinical fields, constant-time admin auth,
-  HMAC-signed per-clinic access tokens, fail-closed encryption-key handling in production
-- **Payments:** Stripe (subscriptions and webhooks)
-- **Voice:** Vapi (orchestration), ElevenLabs (Greek voice), Twilio (telephony)
-- **Deploy:** Railway with a persistent volume (no longer running)
+```text
+ patient chat / voice / SMS ──► Flask app (app.py + routes/ blueprints, ~270 endpoints)
+                                   │
+            ┌──────────────────────┼─────────────────────────┐
+            ▼                      ▼                         ▼
+   booking core              back office                 billing
+   database.py (SQLite,      back_office*.py,            Stripe webhooks →
+   29 tables, `slug` per     autonomous_loop.py          provisioning.py
+   tenant)                   (APScheduler)
+            │                      │
+            └──────► clinic_bridge.py (in-process event bus) ──► fhir_bridge.py
+```
+
+- **Tenancy.** One SQLite database; every table carries the clinic's `slug` and every query filters on it.
+- **Encryption at rest.** Clinical fields are encrypted with Fernet through `MultiFernet`, so keys can be rotated.
+  In production the app refuses to start without a real key instead of falling back to a derived one.
+- **Auth.** Constant-time comparison for admin tokens; per-clinic access links are HMAC-signed.
+- **Scheduling.** APScheduler runs reminders, weekly reports and the recovery loop inside the web process.
 
 ## Layout
 
+```text
+app.py                    Flask app, route registration, chat-booking endpoint
+database.py               schema and all data access
+back_office.py            finance, inventory, automations
+back_office_assistant.py  ask → propose → approve → execute assistant
+autonomous_loop.py        no-show and win-back loop (consent-gated)
+clinic_bridge.py          event bus: booking → back office → billing
+crypto_util.py            field encryption, fail-closed in production
+fhir_bridge.py            FHIR R4 mapping
+provisioning.py           new-clinic setup
+routes/                   blueprints: booking, back office, billing, voice, FHIR, admin
+voice/                    Vapi / Twilio / ElevenLabs integration
+public/                   patient and clinic HTML
+tests/                    end-to-end booking day, concurrency, security, bridges
+omnios/                   earlier agent layer for clinics (see omnios/README.md)
 ```
-app.py                  Flask app, route registration, chat-booking endpoint
-database.py             SQLite schema + all data access (per-tenant isolation)
-back_office.py          Clinic back-office logic (finance, inventory, agents, automations)
-back_office_assistant.py  Natural-language AI secretary (ask → propose → approve → execute)
-crypto_util.py          Encryption at rest for clinical fields (fail-closed in production)
-autonomous_loop.py      No-show / win-back recovery loop (consent-gated)
-clinic_bridge.py        Internal event bus wiring booking → back-office → billing
-fhir_bridge.py          FHIR R4 resource mapping
-provisioning.py         New-clinic provisioning (clean, zero-fake-data)
-routes/                 Flask blueprints (booking, back-office, billing, voice, FHIR, admin tools)
-voice/                  Vapi/Twilio/ElevenLabs integration + AI voice assistant config
-public/                 Patient/doctor-facing HTML (chat UI, back-office UI, admin tools)
-tests/                  Test suite (concurrency, e2e booking flow, security, agent bridges)
-omnios/                 Earlier clinic-specific agentic layer (see below)
+
+## Running the tests
+
+```bash
+pip install -r requirements.txt
+python tests/smoke_test.py            # temp database: VAT, encryption, provisioning, back-office agents
+python tests/test_clinic_day_e2e.py   # a full clinic day through the real code paths
 ```
+
+The tests are plain scripts that exit non-zero on failure. CI runs all of them on every push except
+`test_mass_simulation.py`, which takes several minutes.
+
+## What I would do differently
+
+- **Narrower first version.** Voice, FHIR, inventory and invoicing were built before a single clinic used the booking
+  flow every day. The later plan cut it to a back-office assistant for solo practitioners: confirmations, reminders,
+  messages to lapsed patients, every message approved by the clinician.
+- **Tenant isolation in the database, not in every query.** Filtering on `slug` works only if no query forgets it.
+  On Postgres I would use row-level security so a missing `WHERE` cannot leak data between clinics.
+- **Smaller modules.** `app.py` (about 4,800 lines) and `database.py` (about 3,200) grew past the point where they
+  were easy to review. They should be split by domain, the way `routes/` already is.
+- **CI from day one.** The tests were run by hand before deploys. When I added CI to this snapshot, three scripts had
+  gone stale against later changes: a guard that rejects bookings in the past broke two tests that seed visit
+  history, and one used a hard-coded date that had passed. A fourth predated the consent gate on outreach.
 
 ## The `omnios/` folder
 
-An earlier, clinic-specific experiment: a privacy-first agentic layer with edge anonymization of
-patient data, an adversarially-verified question-answering loop that refuses to answer below a
-confidence threshold, an autopilot that proposes (never silently executes) recovery and billing
-actions, and a tamper-evident Merkle-anchored audit log. Details in
-[`omnios/README.md`](./omnios/README.md).
-
-The audit-log idea was later rebuilt as a general-purpose project for AI agents, with approvals,
-independent witnesses and offline-verifiable evidence packs:
-**[ntinosgkiou-code/omnios](https://github.com/ntinosgkiou-code/omnios)**.
+An earlier experiment for clinics: patient data stripped before documents reach the model, a question-answering loop
+that refuses to answer below a confidence threshold and hands off to a human, an autopilot that proposes actions for
+approval, and a Merkle-tree audit log. The audit-log part was later rebuilt as a standalone project:
+[ntinosgkiou-code/omnios](https://github.com/ntinosgkiou-code/omnios).
