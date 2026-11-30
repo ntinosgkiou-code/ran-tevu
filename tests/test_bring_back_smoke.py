@@ -32,7 +32,8 @@ outbound._within_contact_hours = lambda *a, **k: True  # παρακάμπτου�
 
 print("\n=== WIN-BACK: ανενεργός 120 ημ → win_back job ===")
 old = (datetime.now() - timedelta(days=120)).strftime("%Y-%m-%d")
-bid = db.create_booking(SLUG, old, "10:00", "Συνεδρία", 30, "Παλιός Ασθενής", "69711100001", "old@x.gr")
+bid = db.create_booking(SLUG, old, "10:00", "Συνεδρία", 30, "Παλιός Ασθενής", "69711100001", "old@x.gr",
+                       allow_past=True)
 with db._conn() as c:
     c.execute("UPDATE bookings SET status='completed' WHERE id=?", (bid,)); c.commit()
 n = outbound.enqueue_winback_for_inactive_customers(SLUG, days_inactive=90, limit=20)
@@ -44,6 +45,14 @@ n2 = outbound.enqueue_winback_for_inactive_customers(SLUG, days_inactive=90, lim
 check(f"cooldown: 2η φορά δεν ξανα-enqueue ({n2})", n2 == 0)
 
 print("\n=== NO-SHOW RECOVERY: παράδοση μηνύματος ===")
+# Recovery and win-back go out only to patients with recorded consent (outbound.py, Rail 3b).
+# The delivery checks below are about channels, so these patients have consented; 69711100009 has not.
+for _ph in ("69711100001", "69711100002", "69711100003", "69711100004"):
+    db.log_consent("reminders", slug=SLUG, identifier=_ph, identifier_type="phone")
+db.enqueue_outbound_job(slug=SLUG, job_type="no_show_recovery",
+    customer_phone="69711100009", customer_name="Χωρίς Συναίνεση", customer_email="noconsent@x.gr",
+    booking_id=None, scheduled_at=(datetime.now() - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S"),
+    channel="sms", payload={"rebook_url": "https://www.ran-tevu.gr/bb-clinic"})
 # job με email → email fallback πρέπει να φύγει
 db.enqueue_outbound_job(slug=SLUG, job_type="no_show_recovery",
     customer_phone="69711100002", customer_name="Με Email", customer_email="patient@x.gr",
@@ -59,6 +68,10 @@ stats = outbound.process_due_jobs(max_jobs=10)
 print("  stats:", stats)
 check("ασθενής ΜΕ email: recovery έφυγε με email (fallback) ✅", len(sent["email"]) == 1)
 check("το email ήταν no-show recovery", sent["email"] and "ξανακλείσουμε" in sent["email"][0][1])
+with db._conn() as c:
+    nc = c.execute("SELECT result FROM outbound_jobs WHERE slug=? AND customer_phone='69711100009'", (SLUG,)).fetchone()
+check("consent gate: χωρίς συναίνεση → skipped_no_consent, τίποτα δεν στάλθηκε",
+      nc and nc["result"] == "skipped_no_consent" and all(to != "noconsent@x.gr" for to, _ in sent["email"]))
 
 # επιβεβαίωση του κενού: ο μόνο-τηλέφωνο ασθενής ΔΕΝ παραδόθηκε
 with db._conn() as c:
