@@ -6,8 +6,7 @@ Booking and back-office platform for small Greek clinics. Patients book through 
 the clinic gets a day view, patient files with encrypted clinical notes, invoicing with Greek VAT rules, Stripe
 billing, a voice receptionist and a FHIR R4 export.
 
-**Status:** offline since October 2026. It ran on Railway with a password-gated pilot and did not reach paying
-customers. This is a source snapshot: secrets, patient data and business documents are excluded, and contact details
+**Status:** offline since October 2026. It ran on Railway and did not reach paying customers. This is a source snapshot: secrets, patient data and business documents are excluded, and contact details
 are replaced with placeholders. Code and docs are in English; patient- and clinic-facing screens are in Greek.
 
 ## What it does
